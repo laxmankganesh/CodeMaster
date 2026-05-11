@@ -8,12 +8,37 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        fromService:
-          type: web
-          name: codemaster-backend
-          property: port
-  
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: REDIS_PASSWORD
+        sync: false
+      - key: REDIS_HOST
+        sync: false
+      - key: REDIS_PORT
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CLOUD_API_KEY
+        sync: false
+      - key: CLOUD_API_SECRET
+        sync: false
+      - key: CLOUD_NAME
+        sync: false
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_USER
+        sync: false
+      - key: MAIL_PASS
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RAPIDAPI_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+
   - type: static
     name: codemaster-frontend
     env: static

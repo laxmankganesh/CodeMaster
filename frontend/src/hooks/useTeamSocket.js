@@ -12,13 +12,15 @@ import {
   removeParticipant,
   setTestResults
 } from '../teamCodingSlice';
-import API_BASE_URL from '../config/api';
-import Cookies from 'js-cookie';
+// js-cookie removed because httpOnly cookies cannot be read by JS
 
-const SOCKET_URL = API_BASE_URL;
+const SOCKET_URL = import.meta.env.PROD 
+    ? (import.meta.env.VITE_API_URL || 'https://codemaster-1.onrender.com')
+    : 'http://localhost:3000';
 
 export const useTeamSocket = () => {
   const socketRef = useRef(null);
+  const joinedRoomRef = useRef(null);
   const dispatch = useDispatch();
   const { currentRoom } = useSelector((state) => state.teamCoding);
   const { user, isAuthenticated } = useSelector((state) => state.auth);
@@ -31,19 +33,11 @@ export const useTeamSocket = () => {
       return;
     }
 
-    // Initialize socket connection
-    // Try localStorage first (as it's where we store the token for socket), then cookie as fallback
-    const token = localStorage.getItem('token') || Cookies.get('token');
+    // We don't check Cookies.get('token') because the backend uses httpOnly cookies for security,
+    // which prevents JavaScript from reading them. Instead, we use withCredentials: true below 
+    // to force the browser to automatically include the secure cookie in the socket handshake.
 
-    if (!token) {
-      console.log('❌ No authentication token found in localStorage or cookies');
-      dispatch(setConnected(false));
-      return;
-    }
-
-    console.log('🔐 Attempting Socket.IO connection with token:', {
-      tokenExists: !!token,
-      tokenLength: token?.length,
+    console.log('🔐 Attempting Socket.IO connection:', {
       url: SOCKET_URL,
       userId: user?._id
     });
@@ -55,7 +49,7 @@ export const useTeamSocket = () => {
     }
 
     socketRef.current = io(SOCKET_URL, {
-      auth: { token },
+      withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionDelay: 1000,
@@ -80,8 +74,9 @@ export const useTeamSocket = () => {
 
     socket.on('disconnect', (reason) => {
       console.log('⚠️ Disconnected from Socket.IO server. Reason:', reason);
+      joinedRoomRef.current = null; // Clear joined state so we can rejoin on reconnect
       dispatch(setConnected(false));
-
+      
       // Attempt to reconnect if disconnected unexpectedly
       if (reason === 'io server disconnect') {
         socket.connect();
@@ -162,14 +157,38 @@ export const useTeamSocket = () => {
   // Socket methods
   const joinRoom = (roomId) => {
     if (socketRef.current && user) {
+      // Prevent duplicate join emissions for the same connection
+      if (joinedRoomRef.current === roomId) {
+          return;
+      }
+      joinedRoomRef.current = roomId;
+      
+      let sessionUsername = user.firstName;
+      if (currentRoom?.participants) {
+        const participant = currentRoom.participants.find(
+          p => (p.userId?._id || p.userId) === user._id
+        );
+        if (participant?.username) {
+          sessionUsername = participant.username;
+        }
+      }
+
       socketRef.current.emit('join-room', {
         roomId,
         userData: {
-          firstName: user.firstName,
-          lastName: user.lastName,
+          firstName: sessionUsername, // used for system message fallback
+          username: sessionUsername,
           profilePicture: user.profilePicture
         }
       });
+
+      // Synchronously set ourselves as online locally inside our own UI immediately
+      dispatch(addParticipant({
+          userId: user._id,
+          firstName: sessionUsername,
+          username: sessionUsername,
+          profilePicture: user.profilePicture
+      }));
     }
   };
 
@@ -210,16 +229,28 @@ export const useTeamSocket = () => {
 
   const sendMessage = (roomId, message) => {
     if (socketRef.current && user) {
+      
+      // Attempt to find the specific session username they chose for this room
+      let sessionUsername = user.firstName;
+      if (currentRoom?.participants) {
+        const participant = currentRoom.participants.find(
+          p => (p.userId?._id || p.userId) === user._id
+        );
+        if (participant?.username) {
+          sessionUsername = participant.username;
+        }
+      }
+
       console.log('📤 Emitting send-message:', {
         roomId,
         message,
-        username: `${user.firstName} ${user.lastName}`,
+        username: sessionUsername,
         socketConnected: socketRef.current.connected
       });
       socketRef.current.emit('send-message', {
         roomId,
         message,
-        username: `${user.firstName} ${user.lastName}`
+        username: sessionUsername
       });
     } else {
       console.log('❌ Cannot send message - missing socket or user:', {
